@@ -217,11 +217,27 @@ function moduleDirectory(): string {
   return path.dirname(fileURLToPath(import.meta.url))
 }
 
+/**
+True when this module runs from an installed copy (inside `node_modules`). The
+sibling-checkout lookups below are a development convenience for this
+repository's own working tree; resolved from an installed package they would
+point at `<project>/relate` or `node_modules/relate` and load whatever code
+sits there — so there only the explicit RELATE_CLIENT_PATH / RELATE_LIB
+opt-ins apply.
+*/
+function isInstalledPackage(): boolean {
+  return moduleDirectory().split(path.sep).includes('node_modules')
+}
+
 function resolveSiblingRepositoryClient(): string | null {
   const candidates = [
     process.env['RELATE_CLIENT_PATH'],
-    path.resolve(moduleDirectory(), '../../../relate/clients/javascript'),
-    path.resolve(moduleDirectory(), '../../../../relate/clients/javascript'),
+    ...(isInstalledPackage()
+      ? []
+      : [
+          path.resolve(moduleDirectory(), '../../../relate/clients/javascript'),
+          path.resolve(moduleDirectory(), '../../../../relate/clients/javascript'),
+        ]),
   ].filter((candidate): candidate is string => candidate !== undefined && candidate !== '')
 
   for (const candidate of candidates) {
@@ -234,6 +250,10 @@ function resolveSiblingRepositoryClient(): string | null {
 }
 
 function resolveSiblingRepositoryLibrary(profile: string): string | null {
+  if (isInstalledPackage()) {
+    return null
+  }
+
   const candidates = [
     path.resolve(moduleDirectory(), '../../../relate'),
     path.resolve(moduleDirectory(), '../../../../relate'),

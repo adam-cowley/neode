@@ -5,7 +5,7 @@ database is covered in test/integration/rest-router.test.ts.
 */
 import { describe, expect, it } from 'vitest'
 
-import { NodeEntity, Number, Property } from '../../src/decorators'
+import { Hidden, NodeEntity, Number, Property } from '../../src/decorators'
 import { getModel } from '../../src/meta/index.js'
 import { NeodeError } from '../../src/errors/index.js'
 import { ConstraintViolationError } from '../../src/errors/constraint-violation.js'
@@ -30,6 +30,10 @@ class RestUnitPerson {
 
   @Number()
   age!: number
+
+  @Hidden()
+  @Property({ type: 'string' })
+  secretToken!: string
 }
 
 const validationError = new ValidationError(
@@ -157,15 +161,28 @@ describe('handleList — query string to filter/order mapping (NTS-675)', () => 
     expect(Object.hasOwn(options, 'withoutFilters')).toBe(false)
   })
 
-  it('maps order/sort onto an OrderSpec (quoted downstream) and clamps limit', async () => {
-    const hostile = 'name} DETACH DELETE x //'
-    const captured = await list({ order: hostile, sort: 'desc', limit: '100000' })
+  it('maps a declared order/sort onto an OrderSpec and clamps limit', async () => {
+    const captured = await list({ order: 'age', sort: 'desc', limit: '100000' })
 
-    // the hostile key travels as DATA (an OrderSpec key, which orderTerms
-    // backtick-quotes — see the identifier-injection suite), never
-    // interpolated into a statement here
-    expect(captured.options['order']).toEqual({ [hostile]: 'DESC' })
+    expect(captured.options['order']).toEqual({ age: 'DESC' })
     expect(captured.options['limit']).toBe(100)
+  })
+
+  it('drops an undeclared (hostile) or hidden order key instead of forwarding it', async () => {
+    const hostile = await list({ order: 'name} DETACH DELETE x //', sort: 'desc' })
+
+    expect(Object.hasOwn(hostile.options, 'order')).toBe(false)
+
+    const hidden = await list({ order: 'secretToken' })
+
+    expect(Object.hasOwn(hidden.options, 'order')).toBe(false)
+  })
+
+  it('rejects fractional / negative / zero pages and limits', async () => {
+    const captured = await list({ page: '-3', limit: '2.5' })
+
+    expect(captured.options['page']).toBe(1)
+    expect(captured.options['limit']).toBe(25)
   })
 
   it('defaults sort to ASC and a broken page to 1', async () => {

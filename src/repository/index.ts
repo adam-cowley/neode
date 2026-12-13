@@ -8,8 +8,8 @@ import { PropertyType, type PropertySchema } from '../meta/property-schema.js'
 import type { INeode } from '../neode.interface.js'
 import { Builder, eagerNode } from '../query/index.js'
 import type { LoadedEntity, QueryLoadSpec, ReadOptions, WithSpec } from '../query/load-spec.js'
-import { quote } from '../query/quote.js'
-import { applyOrder, type OrderSpec } from '../query/order-spec.js'
+import { propertyReference, quote } from '../query/quote.js'
+import { applyModelOrder, type OrderSpec } from '../query/order-spec.js'
 import { getMergeFields } from '../services/query/merge.service.js'
 import { requireLimit } from '../services/query/limits.js'
 import { assertDeleteAllScope } from '../services/query/delete.service.js'
@@ -416,7 +416,7 @@ export class Repository<Entity, C extends Newable = new (...arguments_: never[])
     const builder = this.matchAll(parameters, filters)
 
     if (options.order !== undefined) {
-      applyOrder(builder, options.order)
+      applyModelOrder(builder, this.schema, options.order)
     }
 
     this.returnNodes(builder, filters)
@@ -531,7 +531,7 @@ export class Repository<Entity, C extends Newable = new (...arguments_: never[])
     builder.where(`${THIS_NODE}.${primaryKey}`, 'IN', [...new Set(ids)])
 
     if (options.order !== undefined) {
-      applyOrder(builder, options.order)
+      applyModelOrder(builder, this.schema, options.order)
     }
 
     const isProjected = hasProjectedProperties(this.schema)
@@ -698,13 +698,16 @@ export class Repository<Entity, C extends Newable = new (...arguments_: never[])
     const updatedAt = timestampProperty(this.schema, 'updatedAt')
 
     if (updatedAt !== undefined) {
-      builder.setExpr(`${THIS_NODE}.${updatedAt.getKey()}`, stampExpression(updatedAt))
+      builder.setExpr(propertyReference(THIS_NODE, updatedAt.getKey()), stampExpression(updatedAt))
     }
 
     const version = versionProperty(this.schema)
 
     if (version !== undefined) {
-      builder.setExpr(`${THIS_NODE}.${version.getKey()}`, versionBump(THIS_NODE, version.getKey()))
+      builder.setExpr(
+        propertyReference(THIS_NODE, version.getKey()),
+        versionBump(THIS_NODE, version.getKey()),
+      )
     }
 
     const { query, params } = builder.build()
@@ -780,9 +783,10 @@ export class Repository<Entity, C extends Newable = new (...arguments_: never[])
       )
     }
 
-    const key = declared.getKey().replaceAll('`', '``')
     const builder = this.matchAll(parameters ?? {})
-    builder.return(`${THIS_NODE}.\`${key}\` AS value, count(${THIS_NODE}) AS count`)
+    builder.return(
+      `${THIS_NODE}.${quote(declared.getKey())} AS value, count(${THIS_NODE}) AS count`,
+    )
 
     const output = await this.read(builder)
 
@@ -911,7 +915,7 @@ export class Repository<Entity, C extends Newable = new (...arguments_: never[])
     if (version !== undefined && version.getKey() !== declared.getKey()) {
       const versionKey = quote(version.getKey())
 
-      builder.setExpr(`${THIS_NODE}.${versionKey}`, versionBump(THIS_NODE, versionKey))
+      builder.setExpr(propertyReference(THIS_NODE, versionKey), versionBump(THIS_NODE, versionKey))
     }
 
     // NTS-597: a stored derived property with the counter among its sources

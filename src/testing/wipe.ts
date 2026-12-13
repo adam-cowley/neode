@@ -1,5 +1,6 @@
 import type { Runner } from '../driver/types.js'
 import { NeodeError } from '../errors/neode-error.js'
+import { quote } from '../query/quote.js'
 
 /** A Runner, or any facade exposing one (e.g. Neode — matched structurally
 to avoid importing the service here). */
@@ -98,8 +99,19 @@ const hostOf = (uri: string): string | undefined => {
   return match?.[1]?.toLowerCase()
 }
 
+/**
+Only the loopback interface counts as local: the exact names, `*.localhost`
+and a dotted-quad 127.x.y.z — NOT any hostname that merely starts with
+`127.` (`127.prod.example.com` is a public DNS name).
+*/
 const isLocalHost = (host: string): boolean =>
-  LOCAL_HOSTS.has(host) || host.endsWith('.localhost') || host.startsWith('127.')
+  LOCAL_HOSTS.has(host) || host.endsWith('.localhost') || /^127(?:\.\d{1,3}){3}$/.test(host)
+
+/**
+The uri with any `user:password@` credentials removed — refusal messages get
+logged, and must not echo the secret the caller is protecting.
+*/
+const redactUri = (uri: string): string => uri.replace(/\/\/[^/@]*@/, '//***@')
 
 async function assertGuards(runner: Runner, options: WipeOptions): Promise<void> {
   if (options.confirm !== true && process.env['NEODE_ALLOW_WIPE'] !== 'true') {
@@ -113,12 +125,22 @@ async function assertGuards(runner: Runner, options: WipeOptions): Promise<void>
 
   const uri = options.uri ?? process.env['NEO4J_URI']
 
-  if (uri !== undefined && options.allowRemote !== true) {
+  if (uri !== undefined && uri !== '' && options.allowRemote !== true) {
     const host = hostOf(uri)
 
-    if (host !== undefined && !isLocalHost(host)) {
+    // An unparseable uri (no scheme, no host) fails closed: the guard cannot
+    // prove the target is local, so it refuses instead of skipping the check
+    if (host === undefined) {
       throw new NeodeError(
-        `wipe() refused for "${uri}" — host "${host}" is not local, so this is probably not a ` +
+        `wipe() refused for "${redactUri(uri)}" — the host could not be read from the uri, so it ` +
+          'cannot be shown to be local. Pass a full uri such as `bolt://localhost:7687`, or ' +
+          '`{ confirm: true, allowRemote: true }` if wiping this database is intended.',
+      )
+    }
+
+    if (!isLocalHost(host)) {
+      throw new NeodeError(
+        `wipe() refused for "${redactUri(uri)}" — host "${host}" is not local, so this is probably not a ` +
           'throwaway test database. Point the test run at a local database, or pass ' +
           '`{ confirm: true, allowRemote: true }` if wiping this remote database is intended.',
       )
@@ -259,7 +281,7 @@ export async function wipe(target: WipeTarget, options: WipeOptions = {}): Promi
     const name = String(record.get('name'))
 
     try {
-      await runner.run(`DROP CONSTRAINT \`${name}\` IF EXISTS`)
+      await runner.run(`DROP CONSTRAINT ${quote(name)} IF EXISTS`)
 
       report.constraintsDropped.push(name)
     } catch (error) {
@@ -279,7 +301,7 @@ export async function wipe(target: WipeTarget, options: WipeOptions = {}): Promi
     }
 
     try {
-      await runner.run(`DROP INDEX \`${name}\` IF EXISTS`)
+      await runner.run(`DROP INDEX ${quote(name)} IF EXISTS`)
 
       report.indexesDropped.push(name)
     } catch (error) {

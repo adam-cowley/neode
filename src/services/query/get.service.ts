@@ -2,7 +2,7 @@ import type { Newable } from '../../meta/newable.js'
 import { Builder } from '../../query/index.js'
 import { THIS_NODE } from '../../constants.js'
 import type { EntitySchema } from '../../meta/entity/entity-schema.js'
-import { applyOrder, type OrderSpec } from '../../query/order-spec.js'
+import { applyModelOrder, type OrderSpec } from '../../query/order-spec.js'
 import { QueryService } from './query.service.js'
 import { applyFilterBag } from './filter-bag.js'
 import { applyReadFilters, type ReadFilterOptions } from './filters.js'
@@ -29,7 +29,7 @@ export class GetService extends QueryService {
 
     applyFilterBag(builder, schema, parameters)
 
-    applyOrder(builder, order)
+    applyModelOrder(builder, schema, order)
 
     return this.return<T>(constructor, schema, builder, skip, limit, filters)
   }

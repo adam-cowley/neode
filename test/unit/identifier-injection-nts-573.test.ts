@@ -218,11 +218,14 @@ describe('ProjectionService nested filters and sorts', () => {
     expect(query).not.toMatch(/\.name\} DETACH/)
   })
 
-  it('quotes hostile top-level sort fields and rejects hostile directions', async () => {
-    expect(await compile({}, HOSTILE_KEY)).toContain(`this.${QUOTED_KEY}`)
-    expect(await compile({}, { field: HOSTILE_KEY, order: 'desc' })).toContain(
-      `this.${QUOTED_KEY} DESC`,
+  it('rejects undeclared (hostile) top-level sort fields and hostile directions', async () => {
+    // A sort key must be a declared property — a hostile key fails closed at
+    // the model check, before it could be quoted into a statement
+    await expect(compile({}, HOSTILE_KEY)).rejects.toThrow(/Unknown property/)
+    await expect(compile({}, { field: HOSTILE_KEY, order: 'desc' })).rejects.toThrow(
+      /Unknown property/,
     )
+    expect(await compile({}, { field: 'name', order: 'desc' })).toContain('this.name DESC')
     await expect(compile({}, { name: HOSTILE_DIRECTION })).rejects.toThrow(NeodeError)
     await expect(compile({}, { course: 'slug', name: HOSTILE_DIRECTION })).rejects.toThrow(
       NeodeError,

@@ -29,6 +29,7 @@ import {
   modelByName,
   restModelNames,
   statusFor,
+  type RestWriteOptions,
 } from '../rest/index.js'
 
 /**
@@ -40,6 +41,11 @@ import {
 export interface ExpressRouterOptions {
   models?: string[]
   middleware?: RequestHandler[]
+  /**
+  Let create / update bodies carry relationship keys (nested creates and
+  primary-key links). Off by default — see RestWriteOptions.
+  */
+  allowRelationships?: boolean
 }
 
 /**
@@ -105,7 +111,12 @@ A request handler for a collection route (list / create). The model
 lookup happens per request, so models registered after the router was
 mounted are served too.
 */
-function collectionRoute(neode: Neode, name: string, operation: 'list' | 'create'): RequestHandler {
+function collectionRoute(
+  neode: Neode,
+  name: string,
+  operation: 'list' | 'create',
+  write: RestWriteOptions,
+): RequestHandler {
   return async (request, response) => {
     const constructor = modelByName(name)
 
@@ -119,7 +130,7 @@ function collectionRoute(neode: Neode, name: string, operation: 'list' | 'create
       response,
       operation === 'list'
         ? handleList(neode, constructor, queryOf(request))
-        : handleCreate(neode, constructor, bodyOf(request)),
+        : handleCreate(neode, constructor, bodyOf(request), write),
     )
   }
 }
@@ -132,6 +143,7 @@ function idRoute(
   neode: Neode,
   name: string,
   operation: 'get' | 'update' | 'delete',
+  write: RestWriteOptions,
 ): RequestHandler {
   return async (request, response) => {
     const constructor = modelByName(name)
@@ -158,7 +170,7 @@ function idRoute(
       }
 
       case 'update': {
-        await respond(response, handleUpdate(neode, constructor, id, bodyOf(request)))
+        await respond(response, handleUpdate(neode, constructor, id, bodyOf(request), write))
 
         return
       }
@@ -190,6 +202,7 @@ export function router(neode: Neode, options: ExpressRouterOptions = {}): Router
   }
 
   const names = restModelNames(options.models)
+  const write: RestWriteOptions = { allowRelationships: options.allowRelationships === true }
 
   // The ontology never throws and always carries a body — respond()
   // would only add an await of an already-resolved value
@@ -198,15 +211,15 @@ export function router(neode: Neode, options: ExpressRouterOptions = {}): Router
   })
 
   for (const name of names) {
-    rest.get(`/${name}`, collectionRoute(neode, name, 'list'))
+    rest.get(`/${name}`, collectionRoute(neode, name, 'list', write))
 
-    rest.post(`/${name}`, collectionRoute(neode, name, 'create'))
+    rest.post(`/${name}`, collectionRoute(neode, name, 'create', write))
 
-    rest.get(`/${name}/:id`, idRoute(neode, name, 'get'))
+    rest.get(`/${name}/:id`, idRoute(neode, name, 'get', write))
 
-    rest.patch(`/${name}/:id`, idRoute(neode, name, 'update'))
+    rest.patch(`/${name}/:id`, idRoute(neode, name, 'update', write))
 
-    rest.delete(`/${name}/:id`, idRoute(neode, name, 'delete'))
+    rest.delete(`/${name}/:id`, idRoute(neode, name, 'delete', write))
   }
 
   // Everything else under the mount: a JSON 404 — the API never falls

@@ -63,6 +63,28 @@ describe('wipe() guards (NTS-578)', () => {
     ).resolves.toBeDefined()
   })
 
+  it('does not treat a hostname that merely starts with 127. as local, and redacts credentials', async () => {
+    const runner = runnerWith()
+
+    const refusal = wipe(runner, {
+      confirm: true,
+      uri: 'bolt://admin:s3cret@127.prod.example.com:7687',
+    })
+
+    await expect(refusal).rejects.toThrow(/not local/)
+    await expect(refusal).rejects.not.toThrow(/s3cret/)
+    expect(runner.run).not.toHaveBeenCalled()
+  })
+
+  it('fails closed on a uri whose host cannot be read', async () => {
+    const runner = runnerWith()
+
+    await expect(wipe(runner, { confirm: true, uri: 'prod-db.internal:7687' })).rejects.toThrow(
+      /could not be read/,
+    )
+    expect(runner.run).not.toHaveBeenCalled()
+  })
+
   it('refuses when the connected database does not match `database`', async () => {
     const runner = runnerWith((statement) =>
       statement.startsWith('CALL db.info') ? [record({ name: 'neo4j' })] : [],

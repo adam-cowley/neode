@@ -157,7 +157,16 @@ app.listen(3000)
 
 Per model: `GET /:model` (paginated list — `page`, `limit`, `order`, `sort`, plus equality filters on declared properties, so `GET /api/Person?age=30`), `GET /:model/:id` (primary key), `POST /:model` (create, 201), `PATCH /:model/:id` (update), `DELETE /:model/:id` (delete, 204). `GET /api` returns the ontology — a self-describing index of every mounted model. Errors map onto statuses: validation 422, unique conflicts and optimistic locks 409, domain errors 400.
 
-Writes go through exactly the same validated pipeline as the facade, and reads apply the model's named filters (soft delete, tenancy) — the router adds no bespoke checks. Options: `{ models: ['Person'] }` mounts a subset; `{ middleware: [...] }` mounts auth (or any pass-through hook) before every generated route. Writes trust whatever middleware is in front of the router — an unauthenticated mount is an open write API.
+Writes go through exactly the same validated pipeline as the facade, and reads apply the model's named filters (soft delete, tenancy) — the router adds no bespoke checks. Options: `{ models: ['Person'] }` mounts a subset; `{ middleware: [...] }` mounts auth (or any pass-through hook) before every generated route; `{ allowRelationships: true }` lets bodies carry relationship keys (off by default). Writes trust whatever middleware is in front of the router — an unauthenticated mount is an open write API. `@Hidden` / `@Protected` properties are neither filterable, sortable nor listed in the ontology, and bodies cannot set `@Version`, `@CreatedAt`, `@UpdatedAt`, `@Derived` or relationship keys.
+
+## Handling untrusted input
+
+Values are always bound as query parameters, and every identifier the library renders (labels, relationship types, property keys, order fields, directions, limits, degrees) is escaped or validated — including the Cypher `\u0060` backtick escape. What stays your responsibility:
+
+- **Raw channels are trusted-input only** — `whereRaw()`, `setExpr()`, `RawExpression`, `@Expression`, `@Filter({ where })`, `@Derived({ cypher })`, `Builder#orderBy()` field terms, `expr()` / `caseExpr()`, `runCypherScript()` and the Builder's DDL helpers render verbatim. Never interpolate request data into them; bind it with `param()`.\n- **Never forward a request object into an options bag or a where clause** — `neode.get(Model, req.query)`, `entity.related(key).where(req.body)`, `{ withoutFilters: req.body.filters }`. Pick the keys you accept, or type them with a `WhereFilter` literal. `withoutFilters` can name a filter (tenancy!) to switch it off; `'*'` is rejected, named filters are not.
+- **Explicit traversal depths are yours** — `traverse().hop(type, dir, target, '1..999999')` is not capped (only open-ended ranges are); do not take degrees from a request.
+- **Mount auth in front of `neode/express`** and keep tenancy as a named `@Filter` so it applies to every read, including pk-value relationship targets on create.
+- Report vulnerabilities privately — see [SECURITY.md](SECURITY.md).
 
 ## Feature matrix
 

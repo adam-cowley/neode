@@ -1938,6 +1938,9 @@ export class Neode implements INeode {
     relationshipKey: string,
     options?: LoadOptions,
   ): Promise<unknown> {
+    // NTS-610: the reserved '*' entry is never accepted on a public read
+    assertPublicWithoutFilters(options?.withoutFilters)
+
     const schema = this.getSchema(constructor)
     const relationship = this.requireRelationship(schema, relationshipKey)
 

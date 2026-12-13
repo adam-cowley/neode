@@ -13,6 +13,7 @@ properties itself.
 
 import { getModels, getModel } from '../meta/index.js'
 import type { EntitySchema } from '../meta/entity/entity-schema.js'
+import type { PropertySchema } from '../meta/property-schema.js'
 import { EntityType } from '../meta/entity/entity-schema.js'
 import { PropertyType } from '../meta/property-schema.js'
 import type { Newable } from '../meta/newable.js'
@@ -53,6 +54,68 @@ single response
 const MAX_LIMIT = 100
 
 /**
+Options of the write handlers (the express router forwards its own):
+
+- `allowRelationships` — let create / update bodies carry relationship
+  keys (nested creates and primary-key links). Off by default: a body that
+  can name other nodes can fan out into arbitrarily many writes and link
+  across whatever the caller cannot otherwise see.
+*/
+export interface RestWriteOptions {
+  allowRelationships?: boolean
+}
+
+/**
+A property a client may filter or sort by: declared, stored and not marked
+`@Hidden` / `@Protected` — a hidden property filterable by equality (or
+sortable) is a read oracle for the value the serialiser withholds.
+*/
+function isReadable(property: PropertySchema): boolean {
+  return !property.isHidden() && !property.isProtected()
+}
+
+/**
+A property a request body must never set: the library stamps and derives
+these, and `create` honours an explicit value over its own stamp.
+*/
+function isLibraryManaged(property: PropertySchema): boolean {
+  return (
+    property.isVersion() ||
+    property.isCreatedAt() ||
+    property.isUpdatedAt() ||
+    property.getDerived() !== undefined ||
+    property.getType() === PropertyType.INTERNAL_ID
+  )
+}
+
+/**
+A create / update body reduced to what a client may write: library-managed
+properties (version, timestamps, derived values, the internal id) are
+dropped — a GET response round-trips into PATCH without tripping on them —
+and so are relationship keys unless `allowRelationships` is set.
+*/
+function writableBody(
+  schema: EntitySchema,
+  body: Record<string, unknown>,
+  options: RestWriteOptions,
+): Record<string, unknown> {
+  const dropped = new Set(
+    schema
+      .getProperties()
+      .filter((property) => isLibraryManaged(property))
+      .map((property) => property.getKey()),
+  )
+
+  if (options.allowRelationships !== true) {
+    for (const relationship of schema.getRelationships()) {
+      dropped.add(relationship.getKey())
+    }
+  }
+
+  return Object.fromEntries(Object.entries(body).filter(([key]) => !dropped.has(key)))
+}
+
+/**
 The HTTP status an error maps to
 */
 export function statusFor(error: unknown): number {
@@ -84,9 +147,10 @@ export function errorBody(error: unknown): Record<string, unknown> {
 }
 
 /**
-Equality filters for the list endpoint: query keys matching DECLARED
-properties pass through as parameters — unknown keys are dropped (they
-must not reach Cypher), and numeric strings convert for numeric
+Equality filters for the list endpoint: query keys matching DECLARED,
+readable (not hidden / protected) properties pass through as parameters —
+unknown keys are dropped (they must not reach Cypher), and so are hidden
+ones (no equality oracle on a value the serialiser withholds), and numeric strings convert for numeric
 properties so `?age=30` matches what the database stores.
 */
 export function listFilter(
@@ -98,7 +162,9 @@ export function listFilter(
   for (const [key, value] of Object.entries(query)) {
     const property = RESERVED_QUERY_KEYS.has(key)
       ? undefined
-      : schema.getProperties().find((candidate) => candidate.getKey() === key)
+      : schema
+          .getProperties()
+          .find((candidate) => candidate.getKey() === key && isReadable(candidate))
 
     if (property === undefined) {
       continue
@@ -208,22 +274,28 @@ export async function handleList(
 ): Promise<RestResponse> {
   const schema = getModel(constructor)
 
-  const page = query['page'] === undefined ? 1 : Number(query['page'])
-  const requested = query['limit'] === undefined ? 25 : Number(query['limit'])
-  const limit = Number.isNaN(requested) ? 25 : Math.min(requested, MAX_LIMIT)
-  const order =
-    query['order'] === undefined
-      ? undefined
-      : {
-          [String(query['order'])]:
-            String(query['sort']).toUpperCase() === 'DESC' ? ('DESC' as const) : ('ASC' as const),
-        }
+  const page = positiveInteger(query['page'], 1)
+  const limit = Math.min(positiveInteger(query['limit'], 25), MAX_LIMIT)
+
+  // The sort key must be a declared, readable property — anything else is
+  // dropped like an unknown filter key (a hidden property would be an
+  // ordering oracle)
+  const orderKey = String(query['order'] ?? '')
+
+  const order = schema
+    .getProperties()
+    .some((property) => property.getKey() === orderKey && isReadable(property))
+    ? {
+        [orderKey]:
+          String(query['sort']).toUpperCase() === 'DESC' ? ('DESC' as const) : ('ASC' as const),
+      }
+    : undefined
 
   // page is always resolved: paginate() selects its mode by the presence
   // of the `page` key — a bag without it means keyset pagination, which
   // the list endpoint does not offer
   const result = await neode.paginate(constructor, listFilter(schema, query), {
-    page: Number.isNaN(page) ? 1 : page,
+    page,
     limit,
     ...(order !== undefined && { order }),
   })
@@ -232,6 +304,16 @@ export async function handleList(
     status: 200,
     body: { ...result, items: result.items.map((item) => toJson(item)) },
   }
+}
+
+/**
+A query-string count as a whole number >= 1, or the fallback when it is
+missing, fractional, negative or not a number
+*/
+function positiveInteger(value: string | number | undefined, fallback: number): number {
+  const parsed = value === undefined ? NaN : Number(value)
+
+  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : fallback
 }
 
 /**
@@ -266,8 +348,12 @@ export async function handleCreate(
   neode: Neode,
   constructor: Newable,
   body: unknown,
+  options: RestWriteOptions = {},
 ): Promise<RestResponse> {
-  const created = await neode.create(constructor, asRecord(body, 'create'))
+  const created = await neode.create(
+    constructor,
+    writableBody(getModel(constructor), asRecord(body, 'create'), options),
+  )
 
   return { status: 201, body: toJson(created) }
 }
@@ -280,6 +366,7 @@ export async function handleUpdate(
   constructor: Newable,
   id: string,
   body: unknown,
+  options: RestWriteOptions = {},
 ): Promise<RestResponse> {
   const schema = getModel(constructor)
   const entity = await neode.find(constructor, findValue(schema, id))
@@ -288,7 +375,7 @@ export async function handleUpdate(
     return notFound()
   }
 
-  await neode.update(entity, asRecord(body, 'update'))
+  await neode.update(entity, writableBody(schema, asRecord(body, 'update'), options))
 
   return found(await neode.find(constructor, findValue(schema, id)))
 }
@@ -323,10 +410,29 @@ export function handleOntology(mounted: string[]): RestResponse {
   const names = new Set(mounted)
   const body = ontology()
 
-  return {
-    status: 200,
-    body: { ...body, entities: body.entities.filter((entity) => names.has(entity.name)) },
-  }
+  const entities = body.entities
+    .filter((entity) => names.has(entity.name))
+    .map((entity) => {
+      // Hidden / protected properties are withheld from the serialiser —
+      // the self-describing index must not advertise them either
+      const constructor = modelByName(entity.name)
+
+      const withheld = new Set(
+        constructor === undefined
+          ? []
+          : getModel(constructor)
+              .getProperties()
+              .filter((property) => !isReadable(property))
+              .map((property) => property.getKey()),
+      )
+
+      return {
+        ...entity,
+        properties: entity.properties.filter((property) => !withheld.has(property.name)),
+      }
+    })
+
+  return { status: 200, body: { ...body, entities } }
 }
 
 function asRecord(body: unknown, verb: string): Record<string, unknown> {

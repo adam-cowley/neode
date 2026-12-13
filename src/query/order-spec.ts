@@ -1,5 +1,7 @@
 import { THIS_NODE } from '../constants.js'
 import type { Builder } from './builder.js'
+import type { EntitySchema } from '../meta/entity/entity-schema.js'
+import { unknownPropertyError } from '../errors/suggest.js'
 import { assertDirection, propertyReference } from './quote.js'
 
 /**
@@ -61,4 +63,62 @@ export function applyOrder(builder: Builder, order?: OrderSpec, alias: string = 
   for (const term of orderTerms(order, alias)) {
     builder.orderBy(term)
   }
+}
+
+/**
+The property keys an OrderSpec sorts by, in every accepted form.
+*/
+export function orderKeys(order: OrderSpec): string[] {
+  if (typeof order === 'string') {
+    return order === '' ? [] : [order]
+  }
+
+  if (Array.isArray(order)) {
+    return order.flatMap((entry) => orderKeys(entry as OrderSpec))
+  }
+
+  if ('field' in order && typeof order.field === 'string') {
+    return [order.field]
+  }
+
+  return Object.keys(order)
+}
+
+/**
+Check an OrderSpec against the model it sorts: every key must be a property
+the model DECLARES. A typo (`nmae`) otherwise sorts by an absent property —
+every row null, the order silently arbitrary — and an arbitrary string never
+reaches a statement as a sort key just because it was quoted. Throws the same
+"Unknown property … did you mean" error as the other declared-key checks.
+Raw expressions and undeclared stored properties belong on a Builder
+(`neode.query().orderBy(...)`), not on a model read.
+*/
+export function assertOrderKeys(schema: EntitySchema, order?: OrderSpec): void {
+  if (order === undefined) {
+    return
+  }
+
+  for (const key of orderKeys(order)) {
+    if (!schema.hasProperty(key)) {
+      throw unknownPropertyError(
+        schema.getLabels().join(':') || 'entity',
+        key,
+        schema.getProperties().map((property) => property.getKey()),
+      )
+    }
+  }
+}
+
+/**
+applyOrder over a model read: the spec is checked against the model's
+declared properties first (assertOrderKeys), then applied.
+*/
+export function applyModelOrder(
+  builder: Builder,
+  schema: EntitySchema,
+  order?: OrderSpec,
+  alias: string = THIS_NODE,
+): void {
+  assertOrderKeys(schema, order)
+  applyOrder(builder, order, alias)
 }

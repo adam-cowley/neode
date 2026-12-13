@@ -1,6 +1,6 @@
 import type { ConnectionProvider } from '../../driver/types.js'
 import { NeodeError } from '../../errors/neode-error.js'
-import { quote } from '../../query/quote.js'
+import { quote, safeKey } from '../../query/quote.js'
 import {
   ConstraintAction,
   ConstraintType,
@@ -41,11 +41,11 @@ export function createFulltextStatement(
 
   const labelPattern = shouldQuoteLabel ? `n:${quote(definition.label)}` : `n:${definition.label}`
 
-  return `CREATE FULLTEXT INDEX ${fulltextIndexName(definition)} IF NOT EXISTS FOR (${labelPattern}) ON EACH [${properties}]`
+  return `CREATE FULLTEXT INDEX ${safeKey(fulltextIndexName(definition))} IF NOT EXISTS FOR (${labelPattern}) ON EACH [${properties}]`
 }
 
 export function dropFulltextStatement(name: string): string {
-  return `DROP FULLTEXT INDEX ${name} IF EXISTS`
+  return `DROP FULLTEXT INDEX ${safeKey(name)} IF EXISTS`
 }
 
 /**

@@ -4,7 +4,7 @@ import type { EntitySchema } from '../meta/entity/entity-schema.js'
 import { EntityType } from '../meta/entity/entity-schema.js'
 import type { RelationshipPropertySchema } from '../meta/relationship-property-schema.js'
 import { NeodeError } from '../errors/index.js'
-import { applyOrder, orderTerms, type OrderSpec } from './order-spec.js'
+import { applyModelOrder, applyOrder, orderTerms, type OrderSpec } from './order-spec.js'
 import {
   applyReadFilters,
   assertPublicWithoutFilters,
@@ -380,7 +380,12 @@ export function specLevelPattern(
       }
 
       sub.return(fields)
-      applyOrder(sub, level.order, nodeVariable)
+
+      if (targetSchema === undefined) {
+        applyOrder(sub, level.order, nodeVariable)
+      } else {
+        applyModelOrder(sub, targetSchema, level.order, nodeVariable)
+      }
 
       if (level.skip !== undefined) {
         sub.skip(level.skip)

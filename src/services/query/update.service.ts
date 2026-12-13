@@ -1,5 +1,5 @@
 import { Builder, type EntityMatchCriteria } from '../../query/index.js'
-import { quote } from '../../query/quote.js'
+import { propertyReference, quote } from '../../query/quote.js'
 import { INTERNAL_ID, THIS_NODE } from '../../constants.js'
 import { matchCriteriaForEntity } from '../../utilities.js'
 import type { GraphNode, QueryOutput } from '../../driver/types.js'
@@ -264,11 +264,11 @@ export class UpdateService extends QueryService {
     if (version !== undefined && versionKey !== undefined) {
       if (isLockGuarded) {
         builder.param('expectedVersion', expectedVersion)
-        builder.whereRaw(`${THIS_NODE}.${versionKey} = $expectedVersion`)
+        builder.whereRaw(`${propertyReference(THIS_NODE, versionKey)} = $expectedVersion`)
       }
 
       // Every real update write bumps the version by exactly 1
-      builder.setExpr(`${THIS_NODE}.${versionKey}`, versionBump(THIS_NODE, versionKey))
+      builder.setExpr(propertyReference(THIS_NODE, versionKey), versionBump(THIS_NODE, versionKey))
     }
 
     // Conditional update (NTS-688): the guard composes with the version
@@ -305,7 +305,7 @@ export class UpdateService extends QueryService {
     const updatedAt = timestampProperty(schema, 'updatedAt')
 
     if (updatedAt !== undefined && set[updatedAt.getKey()] === undefined) {
-      builder.setExpr(`${THIS_NODE}.${updatedAt.getKey()}`, stampExpression(updatedAt))
+      builder.setExpr(propertyReference(THIS_NODE, updatedAt.getKey()), stampExpression(updatedAt))
     }
 
     builder.return(THIS_NODE, `elementId(${THIS_NODE}) AS ${INTERNAL_ID}`)

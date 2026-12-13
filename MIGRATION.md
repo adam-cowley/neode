@@ -197,6 +197,53 @@ models:
   key is `issues`, not `details`. 409 for constraint violations and
   optimistic-lock races, 400 for other `NeodeError`s, 404 for unknown
   routes.
+- **Hidden and protected properties are not queryable.** `?passwordHash=…`
+  filters and `?order=apiKey` on a `@Hidden` / `@Protected` property are
+  dropped like unknown keys (they would be an equality / ordering oracle on
+  a value the serialiser withholds), an `order` naming an undeclared
+  property is dropped instead of forwarded, and `GET /` no longer lists
+  those properties. `page` / `limit` must be whole numbers >= 1 (anything
+  else falls back to the default).
+- **Bodies cannot set library-managed state.** Create / update bodies lose
+  `@Version`, `@CreatedAt`, `@UpdatedAt`, `@Derived` and internal-id
+  properties (a GET response still round-trips into a PATCH), and relationship
+  keys — nested creates and primary-key links. Pass
+  `router(neode, { allowRelationships: true })` to accept relationship keys
+  (writes then link / create whatever the body names, so mount auth and
+  tenancy filters first).
+
+## 9. Writes honour read filters and enforce claims (security hardening)
+
+- **Primary-key relationship targets on `create()` are reads of the target
+  model**: its named filters (`@SoftDelete`, tenancy `@Filter`s) apply, so a
+  key naming a soft-deleted or other-tenant node matches no row (the create
+  fails with the "matched no rows" error) instead of linking to it. A filter
+  whose `$param` has no value now fails closed on create, like on every
+  read — wrap the write in `withFilterParams()`.
+- **`enforce` claims on create only take unclaimed targets** (same guard
+  `relate()` renders); `claimConflict: 'detach'` keeps its opt-in steal.
+- **Model reads check `order` against the model's declared properties.**
+  `all()` / `get()` / `paginate()` / `withinDistance()`, the Repository's
+  `findAll` / `findAllByIds`, `load()` / `related().orderBy()` and eager
+  with-spec `order` throw `Unknown property "nmae" on model "Person" — did you
+  mean "name"?` for a key the model does not declare (before, it was quoted
+  and silently sorted every row by null). Relationship keys are not sortable.
+  Order by an undeclared stored property or an expression with
+  `neode.query().orderBy(...)`.
+- **`instance.load(key, { withoutFilters: ['*'] })` throws** like every other
+  public read.
+- **Related-query and load-spec `where()` accept a string, an object map or
+  an array of clauses** — every property name is quoted; nothing is passed
+  through as a raw predicate. Use `whereRaw()` on a Builder for raw Cypher.
+- **Identifier quoting normalises the Cypher unicode escape for a backtick**
+  (`\u0060`) and re-quotes "pre-quoted" text that carries one
+  (GHSA-qc7v-72fw-pxp7). Keys that legitimately contain a literal
+  `\u0060` (six characters) are stored under the backtick-containing key.
+- **`wipe()` fails closed** on a `uri` whose host cannot be read, treats only
+  loopback (`127.x.y.z`, `localhost`, `::1`) as local, and redacts credentials
+  in its refusal. **The Relate client's sibling-checkout lookup** only applies
+  when running from this repository's own tree — an installed package needs
+  `RELATE_CLIENT_PATH` / `RELATE_LIB`.
 
 ## Questions
 

@@ -80,32 +80,96 @@ export interface ShortestPathOptions {
 /**
 Scan compiled query text for `$name` parameter references (NTS-478).
 
-String literals and backtick-quoted identifiers are blanked out first —
-each blanked with same-length spaces so the reported indices stay valid
-against the original text — so `$`-shaped text inside them never
-false-positives. Backslash escapes inside literals are honoured; backtick
-identifiers have no escapes (Cypher doubles the backtick instead, which
-the regex also blanks).
+String literals and backtick-quoted identifiers are skipped in ONE pass, so
+`$`-shaped text inside them never false-positives and an apostrophe inside
+a quoted identifier cannot open a phantom string (or vice versa). The two
+lexical rules differ and are honoured separately: a string literal ('…' /
+"…") takes backslash escapes, a backtick identifier takes none — Cypher
+doubles the backtick instead (`` `a``b` ``), which the loop treats as an
+embedded backtick, not a closer.
 
-shortcut: comments are not blanked — the builder never emits comments, but
-a `$word` inside a hand-written `//` comment would report as unbound; and
-quote pairing is single-pass, so a stray apostrophe can span a later
-literal — a real `$param` it swallows reports as unbound at build time,
-never silently corrupts.
+shortcut: comments are not skipped — the builder never emits comments, but
+a `$word` inside a hand-written `//` comment would report as unbound.
 */
 function parameterReferences(query: string): { name: string; index: number }[] {
-  const blanked = query
-    .replaceAll(/'(?:\\.|[^'\\])*'/g, (match) => ' '.repeat(match.length))
-    .replaceAll(/"(?:\\.|[^"\\])*"/g, (match) => ' '.repeat(match.length))
-    .replaceAll(/`(?:\\.|[^`\\])*`/g, (match) => ' '.repeat(match.length))
+  const references: { name: string; index: number }[] = []
+  let index = 0
 
-  const references = Array.from(blanked.matchAll(/\$(\w+)/g), (match) => ({
-    // the regex's capture group is always present when the match succeeds
-    name: match[1] ?? '',
-    index: match.index,
-  }))
+  while (index < query.length) {
+    const step = scanStep(query, index)
+
+    if (step.name !== undefined) {
+      references.push({ name: step.name, index })
+    }
+
+    index = step.next
+  }
 
   return references
+}
+
+/**
+One lexer step at `index`: skip a whole string literal / backtick
+identifier, report a `$name` reference, or advance one character.
+*/
+function scanStep(query: string, index: number): { next: number; name?: string } {
+  const char = query.charAt(index)
+
+  if (char === "'" || char === '"') {
+    return { next: skipString(query, index, char) }
+  }
+
+  if (char === '`') {
+    return { next: skipIdentifier(query, index) }
+  }
+
+  const name = char === '$' ? /^\w+/.exec(query.slice(index + 1))?.[0] : undefined
+
+  return name === undefined ? { next: index + 1 } : { next: index + 1 + name.length, name }
+}
+
+/**
+Index just past the string literal opening at `start` (backslash escapes
+honoured); the end of the text for an unterminated one.
+*/
+function skipString(query: string, start: number, quoteChar: string): number {
+  let index = start + 1
+
+  while (index < query.length) {
+    const char = query.charAt(index)
+
+    if (char === '\\') {
+      index += 2
+    } else if (char === quoteChar) {
+      return index + 1
+    } else {
+      index++
+    }
+  }
+
+  return query.length
+}
+
+/**
+Index just past the backtick identifier opening at `start` (a doubled
+backtick is an embedded one; there are no other escapes).
+*/
+function skipIdentifier(query: string, start: number): number {
+  let index = start + 1
+
+  while (index < query.length) {
+    if (query.charAt(index) === '`') {
+      if (query.charAt(index + 1) !== '`') {
+        return index + 1
+      }
+
+      index += 2
+    } else {
+      index++
+    }
+  }
+
+  return query.length
 }
 
 /**
@@ -990,7 +1054,9 @@ export class Builder {
   whereNotPattern(alias: string, type: string, direction?: string): this {
     const relationship = new Relationship(type, direction)
 
-    return this.whereRaw(`NOT (${alias})${relationship.toString()}()`)
+    return this.whereRaw(
+      `NOT (${assertAlias(alias, 'whereNotPattern')})${relationship.toString()}()`,
+    )
   }
 
   /**
@@ -1007,7 +1073,9 @@ export class Builder {
   over several labels - all of them must be present
   */
   whereLabel(alias: string, label: string | string[], isNegated = false): this {
-    this.activeWhereClause.append(new LabelPredicate(alias, label, isNegated))
+    this.activeWhereClause.append(
+      new LabelPredicate(assertAlias(alias, 'whereLabel'), label, isNegated),
+    )
 
     return this
   }
@@ -1017,7 +1085,9 @@ export class Builder {
   (shares the label-predicate machinery with whereLabel)
   */
   orderByLabel(alias: string, label: string | string[], direction = ''): this {
-    this.activeStatement.order(new Order(new LabelPredicate(alias, label).toString(), direction))
+    const predicate = new LabelPredicate(assertAlias(alias, 'orderByLabel'), label)
+
+    this.activeStatement.order(new Order(predicate.toString(), direction))
 
     return this
   }
@@ -1676,7 +1746,7 @@ export class Builder {
       )
     }
 
-    applyReadFilters(this, schema, options, alias)
+    applyReadFilters(this, schema, options, assertAlias(alias, 'withFilters'))
 
     return this
   }

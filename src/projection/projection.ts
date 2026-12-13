@@ -418,6 +418,45 @@ export function relationProperty(nodeVariable: string, property: string): string
 }
 
 /**
+Prefix the bare properties of a recorded where() argument list with the
+related node's variable (NTS-560, NTS-594): a string first argument and
+every key of an object map are property names — quoted, never raw Cypher —
+and an array of clauses (`[['name', 'Adam'], ['age', '>', 30]]`) prefixes
+each inner clause the same way. Builder.where() renders a lone string as a
+raw predicate and a lone one-element clause the same, so an array reaching it
+unprefixed would be an injection channel: it is prefixed here instead.
+*/
+export function prefixWhereArguments(nodeVariable: string, arguments_: unknown[]): unknown[] {
+  const [first, ...rest] = arguments_
+
+  if (typeof first === 'string') {
+    return [relationProperty(nodeVariable, first), ...rest]
+  }
+
+  if (Array.isArray(first)) {
+    const clauses: unknown[] = first
+
+    return [
+      clauses.map((clause) =>
+        Array.isArray(clause) ? prefixWhereArguments(nodeVariable, clause) : clause,
+      ),
+      ...rest,
+    ]
+  }
+
+  if (isRecord(first)) {
+    return [
+      Object.fromEntries(
+        Object.entries(first).map(([key, value]) => [relationProperty(nodeVariable, key), value]),
+      ),
+      ...rest,
+    ]
+  }
+
+  return arguments_
+}
+
+/**
 Prefix the property of an orderBy argument list: the first argument (a
 property name or a { field } descriptor) carries the property, the rest
 are directions
@@ -627,27 +666,7 @@ export function loadSpecCalls(
           continue
         }
 
-        const [property, ...rest] = operation.arguments_
-
-        // Object-map form ({ prop: value }): every key is a bare property
-        // name to prefix (NTS-594)
-        if (isRecord(property)) {
-          sub.where(
-            Object.fromEntries(
-              Object.entries(property).map(([key, value]) => [
-                relationProperty(nodeVariable, key),
-                value,
-              ]),
-            ),
-          )
-
-          continue
-        }
-
-        sub.where(
-          typeof property === 'string' ? relationProperty(nodeVariable, property) : property,
-          ...rest,
-        )
+        sub.where(...prefixWhereArguments(nodeVariable, operation.arguments_))
       }
 
       sub.with(nodeVariable)

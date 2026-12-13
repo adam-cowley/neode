@@ -15,8 +15,8 @@ import {
   type ParsedLoadLevel,
 } from '../../query/eager-utilities.js'
 import type { LoadOptions } from '../../query/load-spec.js'
-import { applyOrder, type OrderSpec } from '../../query/order-spec.js'
-import { relationProperty } from '../../projection/projection.js'
+import { applyModelOrder, applyOrder, type OrderSpec } from '../../query/order-spec.js'
+import { prefixWhereArguments } from '../../projection/projection.js'
 import { isRecord } from '../type-guards.js'
 import { QueryService } from './query.service.js'
 import { type RelationshipEdgeRead, shapeEdgeRows, shapeNodeRows } from './shape.js'
@@ -190,35 +190,6 @@ async function runTraversal(runner: Runner, read: RelatedReadState): Promise<unk
 }
 
 /**
-Prefix the bare properties of a where() argument list with the related
-node's variable — the same bare-name convention RelationQuery replays at
-load-spec time (NTS-560). Object-map keys and string first arguments are
-prefixed; raw Cypher fragments (dotted names, predicates) pass through
-untouched.
-*/
-function prefixWhere(nodeVariable: string, arguments_: unknown[]): unknown[] {
-  const [first, ...rest] = arguments_
-
-  if (typeof first === 'string') {
-    return [relationProperty(nodeVariable, first), ...rest]
-  }
-
-  if (isRecord(first)) {
-    return [
-      Object.fromEntries(
-        Object.entries(first).map(([property, value]) => [
-          relationProperty(nodeVariable, property),
-          value,
-        ]),
-      ),
-      ...rest,
-    ]
-  }
-
-  return arguments_
-}
-
-/**
 Lazy relation load (NTS-558): traverse ONE declared relationship off a
 hydrated entity — the loader the RelationNotLoadedError message promises —
 and materialize the result as an own property on the instance, so the
@@ -252,7 +223,7 @@ export class LoadRelationService extends QueryService {
     const read = relatedRead(schema, entity, relationship, filters)
 
     if (level.order !== undefined && level.order !== '') {
-      applyOrder(read.builder, level.order, read.nodeVariable)
+      applyModelOrder(read.builder, read.targetSchema, level.order, read.nodeVariable)
     }
 
     if (level.skip !== undefined) {
@@ -365,19 +336,19 @@ prefixing for where, the alias prefix for order, the page trims
 function applyOperation(read: RelatedReadState, operation: RelatedOperation): void {
   switch (operation.kind) {
     case 'where': {
-      read.builder.where(...prefixWhere(read.nodeVariable, operation.arguments_))
+      read.builder.where(...prefixWhereArguments(read.nodeVariable, operation.arguments_))
 
       break
     }
     case 'whereRelationship': {
       // NTS-499 — bare names resolve against the EDGE's variable, so the
       // predicate lands on the traversed relationship, not the target node
-      read.builder.where(...prefixWhere(read.relationshipVariable, operation.arguments_))
+      read.builder.where(...prefixWhereArguments(read.relationshipVariable, operation.arguments_))
 
       break
     }
     case 'order': {
-      applyOrder(read.builder, operation.order, read.nodeVariable)
+      applyModelOrder(read.builder, read.targetSchema, operation.order, read.nodeVariable)
 
       break
     }
