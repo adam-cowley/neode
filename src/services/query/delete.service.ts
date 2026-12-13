@@ -1,5 +1,5 @@
 import { Builder } from '../../query/index.js'
-import { quote } from '../../query/quote.js'
+import { propertyReference, quote } from '../../query/quote.js'
 import { THIS_NODE } from '../../constants.js'
 import { matchCriteriaForEntity } from '../../utilities.js'
 import { getModel } from '../../meta/index.js'
@@ -314,14 +314,17 @@ export class DeleteService extends QueryService {
       const updatedAt = timestampProperty(schema, 'updatedAt')
 
       if (updatedAt !== undefined) {
-        builder.setExpr(`${THIS_NODE}.${updatedAt.getKey()}`, stampExpression(updatedAt))
+        builder.setExpr(
+          propertyReference(THIS_NODE, updatedAt.getKey()),
+          stampExpression(updatedAt),
+        )
       }
 
       const version = versionProperty(schema)
 
       if (version !== undefined) {
         builder.setExpr(
-          `${THIS_NODE}.${version.getKey()}`,
+          propertyReference(THIS_NODE, version.getKey()),
           versionBump(THIS_NODE, version.getKey()),
         )
       }

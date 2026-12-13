@@ -1,5 +1,5 @@
 import { Builder, Direction, RawExpression } from '../query/index.js'
-import { quote } from '../query/quote.js'
+import { propertyReference, quote } from '../query/quote.js'
 import { INTERNAL_ID, THIS_NODE } from '../constants.js'
 import type { QueryOutput, Runner } from '../driver/types.js'
 import { getModel } from '../meta/index.js'
@@ -84,7 +84,7 @@ written before the feature (or outside the library) may lack the property —
 coalesce gives them version 1 on their first library write
 */
 export function versionBump(alias: string, key: string): string {
-  return `coalesce(${alias}.${key}, 0) + 1`
+  return `coalesce(${propertyReference(alias, key)}, 0) + 1`
 }
 
 /**
@@ -127,7 +127,7 @@ export function setPropertyExpression(
   property: PropertySchema,
   expression: RawExpression,
 ): void {
-  const key = `${alias}.${property.getKey()}`
+  const key = propertyReference(alias, property.getKey())
 
   // Only set primary key on create
   if (property.isPrimaryKey()) {

@@ -1,5 +1,6 @@
 import type { Runner } from '../driver/types.js'
 import { NeodeError } from '../errors/neode-error.js'
+import { quote } from '../query/quote.js'
 
 /** A Runner, or any facade exposing one (e.g. Neode — matched structurally
 to avoid importing the service here). */
@@ -259,7 +260,7 @@ export async function wipe(target: WipeTarget, options: WipeOptions = {}): Promi
     const name = String(record.get('name'))
 
     try {
-      await runner.run(`DROP CONSTRAINT \`${name}\` IF EXISTS`)
+      await runner.run(`DROP CONSTRAINT ${quote(name)} IF EXISTS`)
 
       report.constraintsDropped.push(name)
     } catch (error) {
@@ -279,7 +280,7 @@ export async function wipe(target: WipeTarget, options: WipeOptions = {}): Promi
     }
 
     try {
-      await runner.run(`DROP INDEX \`${name}\` IF EXISTS`)
+      await runner.run(`DROP INDEX ${quote(name)} IF EXISTS`)
 
       report.indexesDropped.push(name)
     } catch (error) {

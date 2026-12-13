@@ -830,7 +830,11 @@ full-text query strings, vectors — user input is safe there. Identifiers
 skips, degrees) cannot be bound: the library backtick-escapes or validates
 them, so schema-declared and semi-trusted strings are safe too
 (\`safeKey\` / \`quote\` / \`assertDirection\` / \`assertCount\`, all
-idempotent on already-quoted input).
+idempotent on already-quoted input). The escaping covers the Cypher
+unicode escape for a backtick (\`\\u0060\`, decoded by the server before it
+parses) exactly like a literal backtick — GHSA-qc7v-72fw-pxp7 in neogma was
+this bypass. A pre-quoted identifier carrying one is re-quoted, not passed
+through.
 
 Raw-expression channels render VERBATIM into the statement and are
 TRUSTED-INPUT ONLY — never pass user-supplied text:

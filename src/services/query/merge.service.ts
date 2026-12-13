@@ -29,7 +29,7 @@ import {
   MAX_SAVE_DEPTH,
   type EnforceClaim,
 } from '../write-utilities.js'
-import { quote } from '../../query/quote.js'
+import { propertyReference, quote } from '../../query/quote.js'
 import { validate } from '../../validation/index.js'
 import { NeodeError, OptimisticLockError } from '../../errors/index.js'
 import { QueryService } from './query.service.js'
@@ -79,7 +79,7 @@ function stampMergeTimestamps(builder: Builder, schema: EntitySchema): void {
       continue
     }
 
-    const key = `${THIS_NODE}.${property.getKey()}`
+    const key = propertyReference(THIS_NODE, property.getKey())
 
     builder.onCreateSetExpr(key, stampExpression(property))
 
@@ -102,7 +102,7 @@ function stampMergeVersion(builder: Builder, schema: EntitySchema, shouldBump: b
     return
   }
 
-  const key = `${THIS_NODE}.${property.getKey()}`
+  const key = propertyReference(THIS_NODE, property.getKey())
 
   builder.onCreateSetExpr(key, '0')
 
@@ -163,8 +163,8 @@ export class MergeService extends QueryService {
     }
 
     builder
-      .whereRaw(`${THIS_NODE}.${key} = $expectedVersion`)
-      .setExpr(`${THIS_NODE}.${key}`, versionBump(THIS_NODE, key), { expectedVersion })
+      .whereRaw(`${propertyReference(THIS_NODE, key)} = $expectedVersion`)
+      .setExpr(propertyReference(THIS_NODE, key), versionBump(THIS_NODE, key), { expectedVersion })
       .return(THIS_NODE, `elementId(${THIS_NODE}) AS ${INTERNAL_ID}`)
 
     const { query, params } = builder.build()

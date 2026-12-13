@@ -57,6 +57,31 @@ describe('identifier injection (NTS-573)', () => {
     expect(await items.findAll()).toHaveLength(1)
   })
 
+  // GHSA-qc7v-72fw-pxp7 (neogma): the server decodes the unicode escape of a
+  // backtick before parsing, so it must be normalised like a literal one.
+  // The payloads are built from char codes so no literal backtick appears.
+  describe.each(['\\u0060', '\\uu0060', '\\U00000060'])('unicode-escaped backtick %s', (escape) => {
+    const closer = `name${escape} = 1 RETURN this UNION MATCH (s:Secret) RETURN s AS this //`
+
+    it('stays inside the identifier for an order field', async () => {
+      await items.upsert({ sku: 'a', name: 'A' })
+      await backend.connection.run('CREATE (:Secret {sku: "leak"})')
+
+      const found = await items.findAll({}, { order: closer })
+
+      expect(found).toHaveLength(1)
+      expect(found[0]?.sku).toBe('a')
+    })
+
+    it('stores a hostile undeclared upsert key as a property name and creates nothing', async () => {
+      await items.upsert({ sku: 'a', name: 'A', [`x${escape} MERGE (:Pwned) //`]: 'payload' })
+
+      const result = await backend.connection.run('MATCH (p:Pwned) RETURN count(p) AS total')
+
+      expect(result.records[0]?.get('total')).toBe(0)
+    })
+  })
+
   it('quotes a hostile where() key into a nonexistent property (NTS-675)', async () => {
     await items.upsert({ sku: 'a', name: 'A' })
 

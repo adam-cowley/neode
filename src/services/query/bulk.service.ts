@@ -27,7 +27,7 @@ import { Direction } from '../../query/direction.js'
 import { validate } from '../../validation/index.js'
 import { ValidationError, type ValidationIssue } from '../../validation/validation-error.js'
 import { NeodeError } from '../../errors/index.js'
-import { quoteLabels, safeKey } from '../../query/quote.js'
+import { propertyReference, quoteLabels, safeKey } from '../../query/quote.js'
 import { QueryService } from './query.service.js'
 import { getMergeFields } from './merge.service.js'
 
@@ -471,7 +471,7 @@ export function buildMergeQuery(
     throw new NeodeError('mergeMany requires at least one match property')
   }
 
-  const pattern = matchKeys.map((key) => `${key}: row.${key}`).join(', ')
+  const pattern = matchKeys.map((key) => `${safeKey(key)}: row.${safeKey(key)}`).join(', ')
 
   const output = [
     'UNWIND $rows AS item',
@@ -503,7 +503,9 @@ function rowStamps(schema: EntitySchema, kind: 'createdAt' | 'updatedAt', alias 
 
   const key = property.getKey()
 
-  return [`${THIS_NODE}.${key} = coalesce(${alias}.${key}, ${stampExpression(property)})`]
+  return [
+    `${propertyReference(THIS_NODE, key)} = coalesce(${propertyReference(alias, key)}, ${stampExpression(property)})`,
+  ]
 }
 
 /**
@@ -520,7 +522,7 @@ function rowVersionStamp(schema: EntitySchema, isExplicit = true): string[] {
 
   // mergeMany drops a supplied version (NTS-580): a created row is always 0
   return [
-    `${THIS_NODE}.${property.getKey()} = ${isExplicit ? `coalesce(row.${property.getKey()}, 0)` : '0'}`,
+    `${propertyReference(THIS_NODE, property.getKey())} = ${isExplicit ? `coalesce(${propertyReference('row', property.getKey())}, 0)` : '0'}`,
   ]
 }
 
@@ -540,7 +542,10 @@ function createOnlySets(schema: EntitySchema): string[] {
         !NON_WRITABLE_TYPES.has(property.getType()) &&
         !isProjectedProperty(property),
     )
-    .map((property) => `${THIS_NODE}.${property.getKey()} = created.${property.getKey()}`)
+    .map(
+      (property) =>
+        `${propertyReference(THIS_NODE, property.getKey())} = ${propertyReference('created', property.getKey())}`,
+    )
 }
 
 /**
@@ -554,7 +559,9 @@ function rowVersionBump(schema: EntitySchema): string[] {
   // setExpr(), where the target is part of the clause (NTS-528)
   return property === undefined
     ? []
-    : [`${THIS_NODE}.${property.getKey()} = ${versionBump(THIS_NODE, property.getKey())}`]
+    : [
+        `${propertyReference(THIS_NODE, property.getKey())} = ${versionBump(THIS_NODE, property.getKey())}`,
+      ]
 }
 
 /**
@@ -637,7 +644,8 @@ export async function prepareRows(
   })
 
   const derivedSets = [...derivedKeys].map(
-    ([key, cypher]) => `${THIS_NODE}.${key} = coalesce(row.${key}, ${cypher})`,
+    ([key, cypher]) =>
+      `${propertyReference(THIS_NODE, key)} = coalesce(${propertyReference('row', key)}, ${cypher})`,
   )
 
   return { rows: prepared, derivedSets }

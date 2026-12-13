@@ -1,14 +1,35 @@
 import { NeodeError } from '../errors/neode-error.js'
 
 /**
+Cypher unicode escapes that decode to a backtick: `\u0060` (any number of
+`u`s, the Java-style spelling) and `\U00000060`. Neo4j decodes these BEFORE
+it tokenises the statement, so a six-character `\u0060` inside a quoted
+identifier closes it exactly like a literal backtick would — it has to be
+neutralised the same way (GHSA-qc7v-72fw-pxp7, the same bypass in neogma).
+*/
+const BACKTICK_ESCAPE = /\\(?:u+0060|U00000060)/g
+const FIRST_BACKTICK_ESCAPE = /\\(?:u+0060|U00000060)/
+
+/**
+Replace every unicode-escaped backtick with a literal one, so the doubling
+that follows covers it. Over-matching is harmless: the result is always a
+literal backtick, which quote() then doubles.
+*/
+function normaliseBackticks(identifier: string): string {
+  return identifier.replaceAll(BACKTICK_ESCAPE, '`')
+}
+
+/**
 Backtick-quote a Cypher identifier (label, relationship type, property key).
 
 Identifiers cannot be bound as query parameters, so anything that reaches a
-statement as an identifier is escaped instead: backticks double (`` `a``b` ``),
-which also makes values from outside the schema injection-safe.
+statement as an identifier is escaped instead: backticks double (`` `a``b` ``)
+— unicode-escaped backticks (`\u0060`) are normalised to literal ones first,
+because the server decodes them before parsing — which also makes values from
+outside the schema injection-safe.
 */
 export function quote(identifier: string): string {
-  return `\`${identifier.replaceAll('`', '``')}\``
+  return `\`${normaliseBackticks(identifier).replaceAll('`', '``')}\``
 }
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/
@@ -25,10 +46,19 @@ may hand a pre-quoted reference through safeKey twice without it being
 double-quoted.
 */
 export function safeKey(key: string): string {
-  return IDENTIFIER.test(key) || PRE_QUOTED_LABEL.test(key) ? key : quote(key)
+  return IDENTIFIER.test(key) || isPreQuoted(key) ? key : quote(key)
 }
 
 const PRE_QUOTED_LABEL = /^`(?:[^`]|``)*`$/
+
+/**
+True for an already backtick-quoted identifier that is safe to pass through.
+Text carrying a unicode-escaped backtick never is: the server would decode
+the escape and close the identifier early, so it is re-quoted instead.
+*/
+function isPreQuoted(text: string): boolean {
+  return PRE_QUOTED_LABEL.test(text) && !FIRST_BACKTICK_ESCAPE.test(text)
+}
 
 /**
 Backtick-quote a node label only when needed. Idempotent (NTS-585): a
@@ -37,7 +67,7 @@ plain identifier (`Person`) and an already backtick-quoted label
 labels without them being double-quoted.
 */
 export function quoteLabel(label: string): string {
-  return IDENTIFIER.test(label) || PRE_QUOTED_LABEL.test(label) ? label : quote(label)
+  return IDENTIFIER.test(label) || isPreQuoted(label) ? label : quote(label)
 }
 
 /**

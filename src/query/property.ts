@@ -28,14 +28,15 @@ export class Property {
 
   toString(): string {
     // Keys arrive as composed references (`alias.key` from the write
-    // services, a bare alias with `+=`) — quote only the trailing
+    // services, a bare alias with `+=`) — the leading alias is only kept
+    // verbatim when it is a plain identifier, and quote only the trailing
     // property-key segment; a pre-quoted segment passes through
-    // (safeKey is idempotent, NTS-675)
-    const dot = this.key.indexOf('.')
-    const reference = dot === -1 ? '' : this.key.slice(0, dot + 1)
-    const tail = dot === -1 ? this.key : this.key.slice(dot + 1)
+    // (safeKey is idempotent, NTS-675). Anything else (`n} DETACH DELETE
+    // n //.x`) is one hostile key: it is quoted whole, never split.
+    const match = /^([A-Za-z_][A-Za-z0-9_]*\.)([\s\S]*)$/.exec(this.key)
+    const left = match === null ? safeKey(this.key) : `${match[1] ?? ''}${safeKey(match[2] ?? '')}`
 
-    return `${reference}${safeKey(tail)} ${this.operator} ${this.param}`.trim()
+    return `${left} ${this.operator} ${this.param}`.trim()
   }
 
   toInlineString(): string {
