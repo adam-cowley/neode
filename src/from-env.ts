@@ -162,7 +162,7 @@ export function configFromEnv(
 
       warnIgnoring(
         'NEO4J_ENCRYPTION',
-        `"${uri}" uses a +s / +ssc scheme, which already decides encryption — the driver rejects an explicit \`encrypted\` there`,
+        `"${uri.replace(/\/\/[^/@]*@/, '//***@')}" uses a +s / +ssc scheme, which already decides encryption — the driver rejects an explicit \`encrypted\` there`,
       )
     }
   }

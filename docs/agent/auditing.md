@@ -96,6 +96,17 @@ Run each detector and record counts with **file:line anchors on every finding**
    tenancy predicate, deletes without guards (NTS-634's `where` + `ifExists`),
    missing indexes on hot lookup properties.
 
+10. **Untrusted input in trusted channels** — request data (`req.query`,
+    `req.body`, `ctx.args`, job payloads) flowing into `whereRaw` / `setExpr` /
+    `RawExpression` / `@Filter where` / `@Derived cypher` / `orderBy(field)` /
+    `runCypherScript`, into `entity.related(k).where(...)`, into a
+    `withoutFilters` option (tenancy can be switched off by name), into
+    `traverse().hop(…, degrees)`, or a whole request object passed as a
+    filter bag (`get(Model, req.query)`). Also flag a mounted `neode/express`
+    router with no `middleware` (open write API) and
+    `allowRelationships: true` without auth + tenancy filters. Anchor each
+    finding with file:line and the source of the value.
+
 ## Phase 4 — decision rules
 
 - **Fold a probe into the main read UNLESS**: it is per-request security

@@ -866,11 +866,22 @@ values are developer-declared; filter VALUES bind as parameters, and
 \`withoutFilters: ['*']\` is rejected on every public read (NTS-610) — a
 user-supplied string can never switch off tenancy or soft delete. The
 \`neode/express\` router is a write-open surface (mount auth in front of
-it) but an injection-closed one: query keys map onto DECLARED property
-filters as parameters, unknown keys are dropped, \`order\` / \`sort\`
-travel as OrderSpec data through the escaping order renderer, and nothing
-on a request can reach \`withoutFilters\`, \`wipe()\` or any destructive
-call.
+it) with injection-safe inputs: query keys map onto DECLARED, readable
+(not \`@Hidden\` / \`@Protected\`) property filters as parameters, unknown
+keys are dropped, \`order\` / \`sort\` must name a declared readable property
+and travel as OrderSpec data through the escaping order renderer, bodies
+lose library-managed properties (version, timestamps, derived values) and —
+unless \`allowRelationships\` is set — relationship keys, and nothing on a
+request can reach \`withoutFilters\`, \`wipe()\` or any destructive call.
+
+Still the caller's job — never forward request data into these:
+
+- Option bags and where clauses: pick the accepted keys (or use a typed
+  \`WhereFilter\` literal) instead of passing \`req.query\` / \`req.body\`
+  through. \`withoutFilters\` may name a filter (tenancy) to switch it off;
+  only \`'*'\` is rejected.
+- Explicit traversal depths: \`hop(…, '1..999999')\` is not capped, only
+  open-ended ranges are.
 `
 
 function trustBoundarySection(): string[] {

@@ -12,7 +12,7 @@ import { CardinalityViolationError, NeodeError } from '../errors/index.js'
 import { validate } from '../validation/index.js'
 import { isRecord } from './type-guards.js'
 import { hydrateFirst } from '../hydrate.js'
-import { WITHOUT_ALL_FILTERS } from './query/filters.js'
+import { applyReadFilters, WITHOUT_ALL_FILTERS } from './query/filters.js'
 import { FindByIdService } from './query/find-by-id.service.js'
 import {
   assertKnownWriteKeys,
@@ -1013,10 +1013,40 @@ async function createNode(
 
   // NTS-627: pk-value targets are MATCHed first, then related in the same
   // statement — a missing primary key yields zero rows and fails below
+  const createdPrimaryKey = schema.getPrimaryKey()?.getKey()
+
   for (const target of pkTargets) {
     builder.match(target.alias, target.targetSchema.getLabels(), {
       [target.primaryKeyKey]: target.value,
     })
+
+    // A pk-value target is a READ of that model: its named filters (tenancy,
+    // soft delete) apply, so a body naming a hidden / other-tenant / deleted
+    // node's key matches no row instead of linking to it
+    applyReadFilters(builder, target.targetSchema, {}, target.alias)
+
+    // NTS-663: a created node CLAIMS its enforce target — a target already
+    // claimed by another source must not match (the same guard relate()
+    // renders; `detach` is the opt-in steal policy and stays unguarded)
+    const relationship = schema.getRelationship(target.relationshipKey)
+    const enforceProperty = resolveEnforceProperty(relationship, target.targetSchema)
+    const claimValue = createdPrimaryKey === undefined ? undefined : properties[createdPrimaryKey]
+
+    const isGuarded =
+      enforceProperty !== undefined &&
+      claimValue !== undefined &&
+      claimValue !== null &&
+      relationship.getClaimConflict() !== 'detach'
+
+    if (!isGuarded) {
+      continue
+    }
+
+    const claimed = `${target.alias}.${quote(enforceProperty)}`
+    const claimParameter = `enforce_claim_${target.alias}`
+
+    builder.whereRaw(`(${claimed} IS NULL OR ${claimed} = $${claimParameter})`)
+    builder.param(claimParameter, claimValue)
   }
 
   builder.create(THIS_NODE, schema.getLabels(), properties)
@@ -1093,7 +1123,8 @@ async function createNode(
                   `{ ${target.primaryKeyKey}: ${String(target.value)} }`,
               )
               .join(', ') +
-            ' — check the value(s) exist before writing'
+            " — check the value(s) exist, are visible to the target model's read filters, and " +
+            'are not already claimed by another node under an enforce relationship'
         : `CREATE statement for "${schema.getLabels().join(':')}" returned no records — ` +
             'check the statement in the query log (QUERY_EXECUTED event) for the database error',
     )

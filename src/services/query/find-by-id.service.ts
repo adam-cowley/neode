@@ -14,7 +14,7 @@ export class FindByIdService extends QueryService {
   ): Promise<T | undefined> {
     const builder = new Builder()
 
-    builder.match(THIS_NODE).whereId(THIS_NODE, elementId)
+    builder.match(THIS_NODE, schema.getLabels()).whereId(THIS_NODE, elementId)
 
     applyReadFilters(builder, schema, filters)
 
