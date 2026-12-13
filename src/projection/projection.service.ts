@@ -7,6 +7,7 @@ import type { PropertySchema } from '../meta/property-schema.js'
 import { PropertyType } from '../meta/property-schema.js'
 import type { OrderSpec } from '../services/query/get.service.js'
 import { NeodeError } from '../errors/index.js'
+import { assertOrderKeys } from '../query/order-spec.js'
 import { assertDirection, propertyReference } from '../query/quote.js'
 import { loadSpecCalls, projectionNode } from './projection.js'
 import { shapeProjectionRows } from '../services/query/shape.js'
@@ -233,6 +234,7 @@ function applyOrder(
   const keys: SortKey[] = []
   const bindings: string[] = []
 
+  assertOrderKeys(schema, order)
   collectOrder(builder, order, schema, keys, bindings, filters)
 
   if (keys.length === 0) {

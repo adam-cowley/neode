@@ -222,6 +222,14 @@ models:
   read — wrap the write in `withFilterParams()`.
 - **`enforce` claims on create only take unclaimed targets** (same guard
   `relate()` renders); `claimConflict: 'detach'` keeps its opt-in steal.
+- **Model reads check `order` against the model's declared properties.**
+  `all()` / `get()` / `paginate()` / `withinDistance()`, the Repository's
+  `findAll` / `findAllByIds`, `load()` / `related().orderBy()` and eager
+  with-spec `order` throw `Unknown property "nmae" on model "Person" — did you
+  mean "name"?` for a key the model does not declare (before, it was quoted
+  and silently sorted every row by null). Relationship keys are not sortable.
+  Order by an undeclared stored property or an expression with
+  `neode.query().orderBy(...)`.
 - **`instance.load(key, { withoutFilters: ['*'] })` throws** like every other
   public read.
 - **Related-query and load-spec `where()` accept a string, an object map or

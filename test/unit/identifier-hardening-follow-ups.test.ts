@@ -9,7 +9,9 @@ import type { ConnectionProvider } from '../../src/driver/types'
 import { NeodeError } from '../../src/errors/index'
 import { Neode } from '../../src/neode.service'
 import { prefixWhereArguments } from '../../src/projection/projection'
+import { getModel } from '../../src/meta'
 import { Builder } from '../../src/query'
+import { applyModelOrder, assertOrderKeys } from '../../src/query/order-spec'
 import { Property as SetProperty } from '../../src/query/property'
 import { buildMergeQuery } from '../../src/services/query/bulk.service'
 import { versionBump } from '../../src/services/write-utilities'
@@ -131,5 +133,37 @@ describe('declared keys in hand-composed statements', () => {
 
   it('a unicode-escaped backtick in a declared key cannot close the identifier', () => {
     expect(versionBump('this', 'v\\u0060 DETACH DELETE n //')).not.toContain('\\')
+  })
+})
+
+describe('order specs are checked against the model', () => {
+  it('assertOrderKeys accepts declared keys in every OrderSpec form', () => {
+    const schema = getModel(HardenPost)
+
+    expect(() => assertOrderKeys(schema, 'id')).not.toThrow()
+    expect(() => assertOrderKeys(schema, ['id', { id: 'DESC' }])).not.toThrow()
+    expect(() => assertOrderKeys(schema, { field: 'id', order: 'ASC' })).not.toThrow()
+    expect(() => assertOrderKeys(schema, undefined)).not.toThrow()
+  })
+
+  it('rejects an undeclared key in every form, naming the declared ones', () => {
+    const schema = getModel(HardenPost)
+
+    expect(() => assertOrderKeys(schema, 'nmae')).toThrow(/Unknown property "nmae".*id/)
+    expect(() => assertOrderKeys(schema, ['id', { nope: 'ASC' }])).toThrow(NeodeError)
+    expect(() => assertOrderKeys(schema, { field: 'nope' })).toThrow(NeodeError)
+    // a relationship key is not a sortable property
+    expect(() => assertOrderKeys(schema, 'comments')).toThrow(NeodeError)
+  })
+
+  it('applyModelOrder renders declared keys and refuses the rest before touching the builder', () => {
+    const schema = getModel(HardenPost)
+    const builder = new Builder().match('this', 'HardenPost')
+
+    expect(() => applyModelOrder(builder, schema, 'id} DETACH DELETE this //')).toThrow(NeodeError)
+
+    applyModelOrder(builder, schema, { id: 'DESC' })
+
+    expect(builder.return('this').build().query).toContain('ORDER BY this.id DESC')
   })
 })

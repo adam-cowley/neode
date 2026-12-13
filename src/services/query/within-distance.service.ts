@@ -8,7 +8,7 @@ import { isPoint } from 'neo4j-driver'
 import { propertyReference } from '../../query/quote.js'
 import { QueryService } from './query.service.js'
 import { applyFilterBag } from './filter-bag.js'
-import { applyOrder, type OrderSpec } from './get.service.js'
+import { applyModelOrder, type OrderSpec } from '../../query/order-spec.js'
 import { applyReadFilters, type ReadFilterOptions } from './filters.js'
 
 // SRIDs of the point types Neo4j supports
@@ -115,7 +115,7 @@ export class WithinDistanceService extends QueryService {
         `point.distance(${propertyReference(THIS_NODE, locationProperty)}, ${origin})`,
       )
     } else {
-      applyOrder(builder, order)
+      applyModelOrder(builder, schema, order)
     }
 
     return this.return<T>(constructor, schema, builder, skip, limit)

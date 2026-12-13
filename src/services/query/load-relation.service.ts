@@ -15,7 +15,7 @@ import {
   type ParsedLoadLevel,
 } from '../../query/eager-utilities.js'
 import type { LoadOptions } from '../../query/load-spec.js'
-import { applyOrder, type OrderSpec } from '../../query/order-spec.js'
+import { applyModelOrder, applyOrder, type OrderSpec } from '../../query/order-spec.js'
 import { prefixWhereArguments } from '../../projection/projection.js'
 import { isRecord } from '../type-guards.js'
 import { QueryService } from './query.service.js'
@@ -223,7 +223,7 @@ export class LoadRelationService extends QueryService {
     const read = relatedRead(schema, entity, relationship, filters)
 
     if (level.order !== undefined && level.order !== '') {
-      applyOrder(read.builder, level.order, read.nodeVariable)
+      applyModelOrder(read.builder, read.targetSchema, level.order, read.nodeVariable)
     }
 
     if (level.skip !== undefined) {
@@ -348,7 +348,7 @@ function applyOperation(read: RelatedReadState, operation: RelatedOperation): vo
       break
     }
     case 'order': {
-      applyOrder(read.builder, operation.order, read.nodeVariable)
+      applyModelOrder(read.builder, read.targetSchema, operation.order, read.nodeVariable)
 
       break
     }

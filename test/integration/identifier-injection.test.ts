@@ -52,8 +52,11 @@ describe('identifier injection (NTS-573)', () => {
       items.findAll({}, { order: { name: 'ASC; MATCH (x) DETACH DELETE x //' } }),
     ).rejects.toThrow(NeodeError)
 
-    // Quoted: a nonexistent property sorts as null, it does not execute
-    await expect(items.findAll({}, { order: 'name} DETACH DELETE x //' })).resolves.toHaveLength(1)
+    // An order key must be a DECLARED property: a hostile one fails closed
+    // at the model check and nothing is deleted
+    await expect(items.findAll({}, { order: 'name} DETACH DELETE x //' })).rejects.toThrow(
+      NeodeError,
+    )
     expect(await items.findAll()).toHaveLength(1)
   })
 
@@ -63,14 +66,13 @@ describe('identifier injection (NTS-573)', () => {
   describe.each(['\\u0060', '\\uu0060', '\\U00000060'])('unicode-escaped backtick %s', (escape) => {
     const closer = `name${escape} = 1 RETURN this UNION MATCH (s:Secret) RETURN s AS this //`
 
-    it('stays inside the identifier for an order field', async () => {
+    it('is rejected as an undeclared order field and leaks nothing', async () => {
       await items.upsert({ sku: 'a', name: 'A' })
       await backend.connection.run('CREATE (:Secret {sku: "leak"})')
 
-      const found = await items.findAll({}, { order: closer })
+      await expect(items.findAll({}, { order: closer })).rejects.toThrow(NeodeError)
 
-      expect(found).toHaveLength(1)
-      expect(found[0]?.sku).toBe('a')
+      expect(await items.findAll()).toHaveLength(1)
     })
 
     it('stores a hostile undeclared upsert key as a property name and creates nothing', async () => {

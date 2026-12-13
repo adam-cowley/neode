@@ -7,7 +7,7 @@ import type { EntitySchema } from '../../meta/entity/entity-schema.js'
 import type { PropertySchema } from '../../meta/property-schema.js'
 import { PropertyType } from '../../meta/property-schema.js'
 import { QueryService } from './query.service.js'
-import { applyOrder, type OrderSpec } from './get.service.js'
+import { applyModelOrder, type OrderSpec } from '../../query/order-spec.js'
 import { requireLimit } from './limits.js'
 import { NeodeError } from '../../errors/index.js'
 import { labelPattern } from './bulk.service.js'
@@ -276,7 +276,7 @@ export class PaginateService extends QueryService {
     data.match(THIS_NODE, schema.getLabels())
     applyReadFilters(data, schema, filters)
     applyFilterBag(data, schema, filter)
-    applyOrder(data, options.order)
+    applyModelOrder(data, schema, options.order)
 
     // NTS-592 — SKIP/LIMIT pages need a total order or rows shift between
     // reads and pages overlap or skip. The caller's order stays first;
@@ -568,7 +568,7 @@ export class PaginateService extends QueryService {
     applyFilterBag(data, schema, filter)
 
     if (options.order !== undefined) {
-      applyOrder(data, options.order)
+      applyModelOrder(data, schema, options.order)
     }
 
     const items = await this.return<T>(
