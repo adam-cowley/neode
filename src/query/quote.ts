@@ -1,14 +1,24 @@
 import { NeodeError } from '../errors/neode-error.js'
 
+// Neo4j decodes these escapes (repeated u's, or the 8-digit U form) to a
+// backtick before parsing identifiers (GHSA-qc7v-72fw-pxp7), so normalise first.
+const ESCAPED_BACKTICK = /\\(?:u+0060|U00000060)/g
+const ESCAPED_BACKTICK_PATTERN = /\\(?:u+0060|U00000060)/
+
+function normaliseEscapedBackticks(value: string): string {
+  return value.replaceAll(ESCAPED_BACKTICK, '`')
+}
+
 /**
 Backtick-quote a Cypher identifier (label, relationship type, property key).
 
 Identifiers cannot be bound as query parameters, so anything that reaches a
-statement as an identifier is escaped instead: backticks double (`` `a``b` ``),
-which also makes values from outside the schema injection-safe.
+statement as an identifier is escaped instead: the unicode-escaped backtick
+is normalised to a literal one first (see above), then backticks double
+(`` `a``b` ``), which makes values from outside the schema injection-safe.
 */
 export function quote(identifier: string): string {
-  return `\`${identifier.replaceAll('`', '``')}\``
+  return `\`${normaliseEscapedBackticks(identifier).replaceAll('`', '``')}\``
 }
 
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/
@@ -25,10 +35,16 @@ may hand a pre-quoted reference through safeKey twice without it being
 double-quoted.
 */
 export function safeKey(key: string): string {
-  return IDENTIFIER.test(key) || PRE_QUOTED_LABEL.test(key) ? key : quote(key)
+  return IDENTIFIER.test(key) || isSafelyPreQuoted(key) ? key : quote(key)
 }
 
 const PRE_QUOTED_LABEL = /^`(?:[^`]|``)*`$/
+
+// Pre-quoted but still carrying the raw escape isn't safe to pass
+// through -- route it back through quote() to normalise it.
+function isSafelyPreQuoted(value: string): boolean {
+  return PRE_QUOTED_LABEL.test(value) && !ESCAPED_BACKTICK_PATTERN.test(value)
+}
 
 /**
 Backtick-quote a node label only when needed. Idempotent (NTS-585): a
@@ -37,7 +53,7 @@ plain identifier (`Person`) and an already backtick-quoted label
 labels without them being double-quoted.
 */
 export function quoteLabel(label: string): string {
-  return IDENTIFIER.test(label) || PRE_QUOTED_LABEL.test(label) ? label : quote(label)
+  return IDENTIFIER.test(label) || isSafelyPreQuoted(label) ? label : quote(label)
 }
 
 /**
